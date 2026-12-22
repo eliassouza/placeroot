@@ -664,6 +664,21 @@ def _home_bias_flag(row: dict, *, active: bool = True) -> int:
 _NAMESAKE_LOCALITY_KEY = "_namesake_locality"
 
 
+# Private row tag set by _flag_inside_qualifier_city (_qualifiers.py), read by
+# _rank_key and _rank_score: the row sits inside the namesake city (#463's
+# rule) of the region a "Name, Region" qualifier named — "Pinheiros, São
+# Paulo" names a state *and* the city that is 25% of it, and a row inside
+# the city satisfies both readings. Never serialized, like the tag above.
+_INSIDE_QUALIFIER_CITY_KEY = "_inside_qualifier_city"
+
+# The same bounded bonus as _HOME_BIAS_SCORE_BONUS, for the same reason: the
+# displayed score should reflect a tie-break the ranking applied, and
+# _pick_named_place reads equal-name rows within _AREA_RANK_EPSILON of the
+# top score as a tie, so without it a qualifier-settled answer would still
+# be reported as ambiguous.
+_QUALIFIER_CITY_SCORE_BONUS = 0.03
+
+
 def _flag_namesake_localities(rows: list[dict], query: str) -> None:
     """#463 pre-pass over one candidate list: tag each locality that is the
     namesake city of a region/country also present in `rows`.
@@ -815,6 +830,13 @@ def _rank_key(row: dict, query: str, region_population: dict[str, int], *, home_
     city both as a locality and as the region MX-CMX). With no tagged row the
     ordering is byte-identical: "Kansas" still returns the state, "東京"
     still returns 東京都. rank_score, as above, does not follow it.
+
+    Qualifier city. A row tagged by _flag_inside_qualifier_city sits
+    inside the namesake city of the region the query's suffix named
+    ("Pinheiros, São Paulo"), and ranks ahead of the rest of that region
+    right after the tier-group term — the same slot, and the same
+    can-never-lift-a-substring-match guarantee, as the well-known-city pin
+    and the #406 home bias. Untagged lists sort byte-identically.
     """
     tier = _effective_tier(row, query)
     population = row.get("population")
@@ -829,6 +851,7 @@ def _rank_key(row: dict, query: str, region_population: dict[str, int], *, home_
         1 if row.get("_fuzzy") else 0,
         -(row.get("_similarity") or 0.0),
         0 if tier >= _STRONG_TIER else 1,
+        0 if row.get(_INSIDE_QUALIFIER_CITY_KEY) else 1,
         _pkg._well_known_city_near(row, query),
         _home_bias_flag(row, active=home_bias),
         0 if (population or 0) > 0 else 1,
@@ -876,6 +899,8 @@ def _rank_score(row: dict, query: str) -> float:
         score -= 0.01
     if _home_bias_flag(row) == 0:
         score += _HOME_BIAS_SCORE_BONUS
+    if row.get(_INSIDE_QUALIFIER_CITY_KEY):
+        score += _QUALIFIER_CITY_SCORE_BONUS
     return round(score, 3)
 
 

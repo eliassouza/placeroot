@@ -291,6 +291,9 @@ from placeroot.geocode._qualifiers import (
     _country_degrade_note,  # noqa: F401
     _division_named_exactly,  # noqa: F401
     _division_named_exactly_cached,  # noqa: F401
+    _flag_inside_qualifier_city,  # noqa: F401
+    _folded_path,  # noqa: F401
+    _namesake_city_of_region,  # noqa: F401
     _parse_country_suffix,  # noqa: F401
     _parse_region_suffix,  # noqa: F401
     _resolve_country_code,  # noqa: F401
@@ -316,12 +319,14 @@ from placeroot.geocode._ranking import (
     _DIVISIONS_TABLE_SUBDIR,  # noqa: F401
     _GENERIC_PLACE_WORDS,  # noqa: F401
     _HOME_BIAS_SCORE_BONUS,  # noqa: F401
+    _INSIDE_QUALIFIER_CITY_KEY,  # noqa: F401
     _LANG_NAMES_TABLE_FILENAME,  # noqa: F401
     _MAX_ANCHOR_TOKENS,  # noqa: F401
     _NAME_PREFIX_WORDS,  # noqa: F401
     _NAMESAKE_LOCALITY_KEY,  # noqa: F401
     _NAMESAKE_LOCALITY_SHARE,  # noqa: F401
     _PLACES_FALLBACK_RADIUS_M,  # noqa: F401
+    _QUALIFIER_CITY_SCORE_BONUS,  # noqa: F401
     _STRONG_TIER,  # noqa: F401
     _SUBTYPE_WEIGHT,  # noqa: F401
     _TIER_PUNCT_RE,  # noqa: F401

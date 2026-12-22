@@ -534,6 +534,7 @@ def geocode_detailed(
         _bundled_recall_pending = False
 
     region_population = _pkg._region_population_lookup(local_table)
+    _pkg._flag_inside_qualifier_city(divisions, region_code, _region_name, local_table)
     _pkg._flag_namesake_localities(divisions, search_query)
     divisions.sort(key=lambda r: _pkg._rank_key(r, search_query, region_population))
 
@@ -737,6 +738,7 @@ def geocode_detailed(
         recalled = _pkg._query_divisions(
             search_query, region_code, None, country_code=country_code, **near_kw
         )
+        _pkg._flag_inside_qualifier_city(recalled, region_code, _region_name, local_table)
         _pkg._flag_namesake_localities(recalled, search_query)
         recalled.sort(key=lambda r: _pkg._rank_key(r, search_query, region_population))
         candidates = recalled

@@ -406,3 +406,124 @@ def test_geom_expr_reprobes_after_a_failed_probe(monkeypatch):
     assert geo.geom_expr(glob, as_wkt=True) == "ST_AsText(geometry)"  # cached
     assert len(probes) == 2
     geo.clear_geom_expr_cache()
+
+
+# ---------------------------------------------------------------------------
+# a region qualifier that is also its namesake city's name
+# ---------------------------------------------------------------------------
+#
+# "Pinheiros, São Paulo": São Paulo is a state and the city that is 25% of
+# it (#463's namesake pair). The region parse (#46) reads the suffix as the
+# state, which is right as a filter but loses the city: live, two
+# population-less Pinheiros neighborhoods in Pinhalzinho and Lavrinhas came
+# back ahead of the São Paulo district the caller meant. Rows inside the
+# namesake city satisfy both readings of the qualifier, so they rank first;
+# the rest of the region stays in the list behind them.
+
+_SP_STATE = {
+    "id": "sp-state",
+    "name": "São Paulo",
+    "subtype": "region",
+    "country": "BR",
+    "region": "BR-SP",
+    "population": 45_538_936,
+    "admin_context": ["Brasil"],
+    "lat": -22.2,
+    "lon": -48.7,
+}
+_SP_CITY = {
+    "id": "sp-city",
+    "name": "São Paulo",
+    "subtype": "locality",
+    "country": "BR",
+    "region": "BR-SP",
+    "population": 11_451_999,
+    "admin_context": ["Brasil", "São Paulo"],
+    "lat": -23.55,
+    "lon": -46.63,
+}
+
+
+def _pinheiros(id_, subtype, city, lat):
+    return {
+        "id": id_,
+        "name": "Pinheiros",
+        "subtype": subtype,
+        "country": "BR",
+        "region": "BR-SP",
+        "population": None,
+        "admin_context": ["Brasil", "São Paulo", city],
+        "lat": lat,
+        "lon": -46.0,
+    }
+
+
+_PINHEIROS = [
+    _pinheiros("pin-pinhal", "neighborhood", "Pinhalzinho", -22.78),
+    _pinheiros("pin-lav", "neighborhood", "Lavrinhas", -22.54),
+    _pinheiros("pin-sp", "neighborhood", "São Paulo", -23.56),
+]
+
+
+def _sao_paulo_divisions(monkeypatch, calls=None, city=_SP_CITY, pool=_PINHEIROS):
+    def fake(query, region_code, local_table, **kw):
+        if calls is not None:
+            calls.append(query)
+        folded = geocode._normalize_for_match(query)
+        rows = [_SP_STATE, city] if folded == "sao paulo" else pool
+        return [dict(r) for r in rows if folded in geocode._normalize_for_match(r["name"])]
+
+    def fake_suffix(query, local_table):
+        base, _, suffix = query.partition(",")
+        if suffix.strip() == "São Paulo":
+            return base.strip(), "BR-SP", "São Paulo"
+        return query, None, None
+
+    monkeypatch.setattr(geocode, "_query_divisions", fake)
+    monkeypatch.setattr(geocode, "_parse_region_suffix", fake_suffix)
+    monkeypatch.setattr(geocode, "_query_places_fallback", lambda *a, **k: [])
+    monkeypatch.setattr(geocode, "_local_alt_names_table", lambda t: None)
+    monkeypatch.setattr(geocode, "_region_population_lookup", lambda t: {})
+
+
+def _ids(query):
+    out = geocode.geocode_detailed(query, limit=5, local_table="divisions.parquet")
+    return [r["id"] for r in out["results"]], out["results"]
+
+
+def test_rows_inside_the_qualifiers_namesake_city_rank_first(monkeypatch):
+    _sao_paulo_divisions(monkeypatch)
+    ids, rows = _ids("Pinheiros, São Paulo")
+    assert ids[0] == "pin-sp"
+    # Still a region filter: the state's other Pinheiros stay, behind it.
+    assert set(ids) == {"pin-sp", "pin-pinhal", "pin-lav"}
+    # Its score says so too, so a same-name tie check (_pick_named_place)
+    # does not read the qualifier-settled answer as ambiguous.
+    assert rows[0]["rank_score"] > max(r["rank_score"] for r in rows[1:])
+    assert not any(k.startswith("_") for r in rows for k in r)
+
+
+def test_named_place_resolution_takes_the_district_inside_the_city(monkeypatch):
+    _sao_paulo_divisions(monkeypatch)
+    monkeypatch.setattr(geocode, "_local_divisions_table", lambda: "divisions.parquet")
+    assert geocode.resolve_named_place("Pinheiros, São Paulo")["id"] == "pin-sp"
+
+
+def test_a_namesake_hamlet_below_the_share_does_not_bind_the_qualifier(monkeypatch):
+    # #463's share guard: a "São Paulo" of 4,000 people is a coincidence,
+    # not the city the qualifier means, so nothing is preferred.
+    hamlet = {**_SP_CITY, "population": 4_000}
+    _sao_paulo_divisions(monkeypatch, city=hamlet)
+    _, rows = _ids("Pinheiros, São Paulo")
+    assert len({r["rank_score"] for r in rows}) == 1
+
+
+def test_no_namesake_lookup_when_no_candidate_could_sit_inside_one(monkeypatch):
+    # The city lookup is one more local query; it is only worth paying when
+    # some candidate's admin chain repeats the qualifier's name below the
+    # region ("Brasil > São Paulo > São Paulo").
+    calls = []
+    outside = [r for r in _PINHEIROS if r["id"] != "pin-sp"]
+    _sao_paulo_divisions(monkeypatch, calls=calls, pool=outside)
+    _ids("Pinheiros, São Paulo")
+    assert all(geocode._normalize_for_match(q) != "sao paulo" for q in calls)

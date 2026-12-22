@@ -170,6 +170,74 @@ def _parse_region_suffix(query: str, local_table: str | None) -> tuple[str, str 
     return query, None, None
 
 
+# --- a region qualifier that also names its namesake city ----------------
+#
+# "Pinheiros, São Paulo" parses (#46) as Pinheiros inside the state BR-SP,
+# which is right as a filter but drops the other reading: São Paulo is also
+# the city that is 25% of that state (#463's namesake pair), and a caller
+# who qualifies a district by city name writes exactly this. Live, two
+# population-less Pinheiros neighborhoods in Pinhalzinho and Lavrinhas then
+# won over the São Paulo district. A row inside the namesake city satisfies
+# both readings, so it is tagged and ranks first; the rest of the region
+# stays in the list behind it. Same shape: "Rio de Janeiro", "Ciudad de
+# México", "Buenos Aires" (province), "Zürich", "Salzburg".
+
+
+def _folded_path(row: dict) -> list[str]:
+    """A row's admin chain followed by its own name, each folded."""
+    chain = [n for n in (row.get("admin_context") or []) if n]
+    return [_pkg._normalize_for_match(n) for n in [*chain, row["name"]]]
+
+
+def _namesake_city_of_region(region_code: str, region_name: str, local_table: str) -> dict | None:
+    """The locality #463 would rank as `region_name`'s namesake city, or None.
+
+    One local-table search for the region's own name inside the region,
+    then _flag_namesake_localities' same-name, same-tier, share-guarded
+    test: a 4,000-person "São Paulo" hamlet is a coincidence, not the city
+    a qualifier means.
+    """
+    try:
+        rows = _pkg._query_divisions(region_name, region_code, local_table)
+    except duckdb.Error:
+        return None
+    _pkg._flag_namesake_localities(rows, region_name)
+    tagged = [r for r in rows if r.get(_pkg._NAMESAKE_LOCALITY_KEY)]
+    return max(tagged, key=lambda r: r.get("population") or 0, default=None)
+
+
+def _flag_inside_qualifier_city(
+    rows: list[dict], region_code: str | None, region_name: str | None, local_table: str | None
+) -> None:
+    """Tag each row inside the namesake city of the parsed region qualifier.
+
+    Read by _rank_key and _rank_score (_INSIDE_QUALIFIER_CITY_KEY). "Inside"
+    is an admin-chain prefix match on the city's own chain plus its name,
+    not the name appearing anywhere: a Pinhalzinho row's chain also
+    contains "São Paulo", as its state.
+
+    The city lookup costs one local query, so it only runs when some row's
+    chain repeats the region's name below the region itself, and never
+    without a local table (an upstream scan per qualified query is the
+    cost #105/#216 exist to avoid). Idempotent; no tag, and byte-identical
+    ranking, in every other case.
+    """
+    for row in rows:
+        row.pop(_pkg._INSIDE_QUALIFIER_CITY_KEY, None)
+    if not rows or not region_code or not region_name or not local_table:
+        return
+    folded = _pkg._normalize_for_match(region_name)
+    if not any(_folded_path(row).count(folded) >= 2 for row in rows):
+        return
+    city = _namesake_city_of_region(region_code, region_name, local_table)
+    if city is None:
+        return
+    city_path = _folded_path(city)
+    for row in rows:
+        if _folded_path(row)[: len(city_path)] == city_path:
+            row[_pkg._INSIDE_QUALIFIER_CITY_KEY] = True
+
+
 # --- #457: "City, Country" parsing ---------------------------------------
 
 

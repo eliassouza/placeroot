@@ -8,6 +8,11 @@ fixing behavior is patch.
 
 ## [Unreleased]
 
+### Fixed
+- `geocode`: when a "Name, Region" qualifier is also the name of that
+  region's largest city ("Pinheiros, São Paulo"), matches inside the city rank
+  first and `resolve_named_place` no longer reports them as ambiguous.
+
 ## [0.13.0] — 2026-12-06
 
 ### Changed
