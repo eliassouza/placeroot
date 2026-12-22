@@ -51,3 +51,30 @@ def test_returned_slug_is_directly_usable_from_bundled_csv():
     results = categories.search_categories("coffee")
     all_slugs = {row["slug"] for row in categories._load_categories()}
     assert results[0]["slug"] in all_slugs
+
+
+def test_accented_query_matches_its_unaccented_slug():
+    # The taxonomy and synonym lexicon are ASCII, so "café" shares no
+    # substring with "cafe": before folding it fell through to the
+    # embeddings tail and came back as zoo / canyon at confidence 0.05.
+    plain = categories.search_categories("cafe", limit=3)
+    for query in ("café", "Café", "CAFÉ"):
+        assert categories.search_categories(query, limit=3) == plain
+
+
+def test_accented_query_reaches_a_slug_word_through_the_token_fallback():
+    # "pâtisserie" is no slug's prefix or substring once folded either; it
+    # has to reach patisserie_cake_shop through its slug word.
+    results = categories.search_categories("pâtisserie", limit=3)
+    assert results
+    assert results[0]["slug"] == "patisserie_cake_shop"
+    assert (
+        results[0]["confidence"]
+        == categories.search_categories("patisserie", limit=3)[0]["confidence"]
+    )
+
+
+def test_combining_marks_only_query_returns_empty():
+    # Folding must not turn a query of nothing but marks into "" and then
+    # into a match-everything search.
+    assert categories.search_categories("\u0301\u0301") == []

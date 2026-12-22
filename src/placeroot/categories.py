@@ -32,6 +32,7 @@ lexical-only behavior.
 
 import importlib.resources
 import math
+import unicodedata
 
 from placeroot import embeddings
 
@@ -186,6 +187,15 @@ def _tokenize(text: str) -> list[str]:
     if current:
         words.append("".join(current))
     return [w for w in words if w not in _STOPWORDS]
+
+
+def _strip_diacritics(text: str) -> str:
+    """NFD-normalize and drop combining marks: "café" -> "cafe".
+
+    Same fold as geocode's _strip_diacritics (#53), kept local so this
+    lookup-only module does not import the geocode package.
+    """
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
 def _row_word_set(row: dict) -> set[str]:
@@ -480,8 +490,14 @@ def search_categories(query: str, limit: int = 8) -> list[dict]:
     Ties break by matches on the row's own slug words over inherited
     path/synonym words, then by shorter slug, then alphabetically. Empty,
     whitespace, or stopword-only query returns [].
+
+    The query is folded to its unaccented form first ("café" -> "cafe",
+    "pâtisserie" -> "patisserie"): every slug, path segment and synonym
+    word in the bundled data is plain ASCII, so an accented query could
+    otherwise match nothing lexically and fall through to the embeddings
+    tail.
     """
-    query = query.strip().lower()
+    query = _strip_diacritics(query.strip().lower()).strip()
     if not query:
         return []
 

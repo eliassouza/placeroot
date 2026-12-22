@@ -8,6 +8,10 @@ fixing behavior is patch.
 
 ## [Unreleased]
 
+### Fixed
+- `search_categories`: accented queries match their unaccented slugs. "café"
+  returned zoo and canyon at confidence 0.05 instead of `cafe`.
+
 ## [0.13.0] — 2026-12-06
 
 ### Changed
