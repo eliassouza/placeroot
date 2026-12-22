@@ -231,3 +231,45 @@ def test_namesake_flag_never_reaches_returned_rows(geocode_cache, monkeypatch):
     assert [r["id"] for r in results[:2]] == ["sp-city", "sp-state"]
     for r in results:
         assert not any(k.startswith("_") for k in r), r
+
+
+# --- macrohood: Overture's district tier weighs as a neighborhood ----------
+#
+# Overture files the districts of its largest cities as `macrohood` (São
+# Paulo's Pinheiros, Belo Horizonte's Savassi), a subtype _SUBTYPE_WEIGHT
+# did not list, so it weighed 0 — level with a country. Any same-named
+# neighborhood in a small town (weight 2) then outranked it, and in Brazil
+# that is most of them: "Pinheiros" alone has neighborhood namesakes in
+# Pinhalzinho and Lavrinhas, both in São Paulo state.
+
+
+def _pinheiros(id_, subtype, city):
+    chain = ["Brasil", "São Paulo", city]
+    return _row(id_, "Pinheiros", subtype, None, "BR-SP", admin_context=chain)
+
+
+def test_macrohood_scores_level_with_a_same_name_neighborhood():
+    macro = _pinheiros("pin-sp", "macrohood", "São Paulo")
+    hood = _pinheiros("pin-pinhal", "neighborhood", "Pinhalzinho")
+    assert geocode._rank_score(macro, "Pinheiros") == geocode._rank_score(hood, "Pinheiros")
+
+
+def test_macrohood_ranks_ahead_of_a_same_name_region():
+    macro = _pinheiros("pin-sp", "macrohood", "São Paulo")
+    region = _row("pin-region", "Pinheiros", "region", None, "BR-XX", admin_context=["Brasil"])
+    assert _ranked_ids([region, macro], "Pinheiros") == ["pin-sp", "pin-region"]
+
+
+def test_same_name_macrohood_is_among_the_named_place_candidates(geocode_cache, monkeypatch):
+    # Live shape of "Pinheiros, São Paulo" before this fix: the ambiguity
+    # error offered the Pinhalzinho and Lavrinhas neighborhoods only, and
+    # never the São Paulo district the caller meant.
+    rows = [
+        _pinheiros("pin-pinhal", "neighborhood", "Pinhalzinho"),
+        _pinheiros("pin-lav", "neighborhood", "Lavrinhas"),
+        _pinheiros("pin-sp", "macrohood", "São Paulo"),
+    ]
+    monkeypatch.setattr(geocode, "_query_divisions", lambda *a, **k: [dict(r) for r in rows])
+    with pytest.raises(geocode.AmbiguousPlace) as excinfo:
+        geocode.resolve_named_place("Pinheiros")
+    assert {c["id"] for c in excinfo.value.candidates} == {"pin-pinhal", "pin-lav", "pin-sp"}

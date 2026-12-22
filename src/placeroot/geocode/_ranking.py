@@ -154,10 +154,18 @@ _DEGENERATE_BBOX_SPAN_DEG = 1e-4
 # neighborhood or the containing state, which is the common case for an
 # agent asking "where is X". Used both as a direct tiebreak and (#47) as
 # part of the no-population proxy chain.
+#
+# `macrohood` is the district tier Overture uses in its largest cities
+# (São Paulo's Pinheiros, Belo Horizonte's Savassi), above the
+# neighborhoods it contains. Unlisted it weighed 0, level with a country,
+# so any same-named neighborhood in a small town outranked it; it weighs
+# as a neighborhood instead, and the same-name tie is left to the rest of
+# the chain (and to _pick_named_place's ambiguity check).
 _SUBTYPE_WEIGHT = {
     "locality": 4,
     "localadmin": 3,
     "neighborhood": 2,
+    "macrohood": 2,
     "region": 1,
     "county": 1,
     "country": 0,

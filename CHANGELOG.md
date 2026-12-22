@@ -8,6 +8,11 @@ fixing behavior is patch.
 
 ## [Unreleased]
 
+### Fixed
+- `geocode`: `macrohood` divisions, the districts of Overture's largest cities
+  (São Paulo's Pinheiros), rank with neighborhoods instead of below every
+  same-named one, and are offered as candidates in `ambiguous_place`.
+
 ## [0.13.0] — 2026-12-06
 
 ### Changed
