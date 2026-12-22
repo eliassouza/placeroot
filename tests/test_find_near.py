@@ -1,6 +1,6 @@
 """Named-place compose: find_near (#328)."""
 
-from placeroot import geocode, server
+from placeroot import categories, geocode, server
 
 
 def test_find_near_returns_rows_with_a_name_near():
@@ -70,3 +70,38 @@ def test_find_near_unresolved_near(monkeypatch):
     # move rather than leaving the caller to re-guess.
     assert result["try"]
     assert len(result["try"]) < 200
+
+
+def test_category_slug_ignores_embeddings_tail_guesses():
+    # "padaria" (Portuguese for bakery) matches nothing lexically; the
+    # embeddings tail still offers rows at its 0.05-0.19 band. A guess that
+    # weak is not a resolution, so the text goes through as typed and
+    # find_places' unknown-category note (#117) can say so.
+    hits = categories.search_categories("padaria", limit=1)
+    assert hits and hits[0]["confidence"] < categories._TOKEN_MATCH_MIN
+    assert server._category_slug("padaria") == "padaria"
+
+
+def test_category_slug_keeps_lexical_phrase_hits():
+    # The token fallback (#355) sits above the floor and still resolves:
+    # "cobbler" is a synonym word only, no slug contains it.
+    assert server._category_slug("cobbler") == "shoe_repair"
+
+
+def test_find_near_does_not_substitute_a_tail_guess(monkeypatch):
+    seen = {}
+
+    def fake_find(**kwargs):
+        seen.update(kwargs)
+        return {"results": []}
+
+    monkeypatch.setattr(server, "find_places", fake_find)
+    monkeypatch.setattr(
+        geocode,
+        "resolve_named_place",
+        lambda query: {"name": query, "lat": -23.56, "lon": -46.66, "id": "n1", "type": "place"},
+    )
+    result = server.find_near("padaria", "MASP")
+    assert seen["category"] == "padaria"
+    assert result["category"] == "padaria"
+    assert "category_resolved_from" not in result

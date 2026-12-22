@@ -537,6 +537,13 @@ def _category_slug(category: str) -> str:
     anything let the raw plural phrase's low-confidence lexical-fallback
     hit shadow the singularized exact slug ("grocery stores" resolved to
     rice_shop instead of grocery_store, #357).
+
+    Only lexical hits count (confidence >= categories._TOKEN_MATCH_MIN).
+    The embeddings tail (#356) fills search_categories' list for a human
+    or agent to read, at confidences meant as "weak guess"; substituting
+    one here silently answered "padaria" (Portuguese for bakery) with
+    automobile_leasing. With no lexical hit the text goes through as
+    typed, and find_places' unknown-category note (#117) says so.
     """
     raw = category.strip()
     if not raw:
@@ -570,7 +577,9 @@ def _category_slug(category: str) -> str:
     best_conf = 0.0
     for cand in ordered:
         hits = categories.search_categories(cand, limit=1)
-        if hits and hits[0]["confidence"] > best_conf:
+        if not hits or hits[0]["confidence"] < categories._TOKEN_MATCH_MIN:
+            continue
+        if hits[0]["confidence"] > best_conf:
             best_conf = hits[0]["confidence"]
             best_slug = hits[0]["slug"]
     if best_slug is not None:

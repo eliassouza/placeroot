@@ -8,6 +8,11 @@ fixing behavior is patch.
 
 ## [Unreleased]
 
+### Fixed
+- `find_near`: a category with no lexical match is no longer replaced by an
+  embeddings-tail guess ("padaria" searched `automobile_leasing`); it goes
+  through as typed, and the unknown-category note (#117) says so.
+
 ## [0.13.0] — 2026-12-06
 
 ### Changed
